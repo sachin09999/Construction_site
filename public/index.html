@@ -1443,19 +1443,20 @@
 
     function updateDashboardUI() {
       // Compass Jib Rotation & Text (Centered at 200, 200)
+      const compassDeg = (-telemetry.jibAngle).toFixed(1);
       const rotor = document.getElementById('craneJibRotor');
       if (rotor) {
-        rotor.setAttribute('transform', `rotate(${telemetry.jibAngle.toFixed(1)} 200 200)`);
+        rotor.setAttribute('transform', `rotate(${compassDeg} 200 200)`);
       }
       const histRotor = document.getElementById('jibHistCraneJibRotor');
       if (histRotor) {
-        histRotor.setAttribute('transform', `rotate(${telemetry.jibAngle.toFixed(1)} 200 200)`);
+        histRotor.setAttribute('transform', `rotate(${compassDeg} 200 200)`);
       }
 
       // Mini Crane Badge Jib Rotation (Pivots at 50, 34 matching live crane heading)
       const miniJib = document.getElementById('miniCraneJibGroup');
       if (miniJib) {
-        miniJib.setAttribute('transform', `rotate(${telemetry.jibAngle.toFixed(1)} 20 20)`);
+        miniJib.setAttribute('transform', `rotate(${compassDeg} 20 20)`);
       }
 
       document.getElementById('jibAngleValue').textContent = `${telemetry.jibAngle.toFixed(1)}°`;
