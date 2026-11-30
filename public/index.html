@@ -1443,7 +1443,7 @@
 
     function updateDashboardUI() {
       // Compass Jib Rotation & Text (Centered at 200, 200)
-      const compassDeg = (-telemetry.jibAngle).toFixed(1);
+      const compassDeg = telemetry.jibAngle.toFixed(1);
       const rotor = document.getElementById('craneJibRotor');
       if (rotor) {
         rotor.setAttribute('transform', `rotate(${compassDeg} 200 200)`);
@@ -2340,8 +2340,8 @@
         };
       }
 
-      // Crane yaw in radians (match inverted compass rotation)
-      const jibRad = (-angleDeg * Math.PI) / 180;
+      // Crane yaw in radians (0 deg = North / -Z; match compass clockwise rotation)
+      const jibRad = (angleDeg * Math.PI) / 180;
       const cosJ = Math.cos(jibRad), sinJ = Math.sin(jibRad);
       function rotJib(x, y, z) {
         // Rotate clockwise around Y when viewed from top:
@@ -2684,7 +2684,7 @@
       if (isVal(p)) { telemetry.power = normalizePowerValue(p); changed = true; }
 
       const yaw = isVal(tData.jib_yaw_deg) ? tData.jib_yaw_deg : (isVal(cementItems.jib_yaw_deg?.value) ? cementItems.jib_yaw_deg.value : null);
-      if (isVal(yaw)) { telemetry.jibAngle = ((Number(yaw) % 360) + 360) % 360; changed = true; }
+      if (isVal(yaw)) { telemetry.jibAngle = ((360 - (Number(yaw) % 360)) + 360) % 360; changed = true; }
 
       // Compress & smooth noisy inclinometer spikes into a near-constant tiny deflection (~0.15°–0.44°)
       function normalizeInclineDeflection(rawVal, prevVal) {
@@ -2800,7 +2800,7 @@
         const rows = (json && Array.isArray(json.data)) ? json.data : [];
         if (rows.length > 0) {
           telemetry.historyPower = rows.map(r => normalizePowerValue(r.power_mW));
-          telemetry.historyJib = rows.map(r => Number(r.jib_yaw_deg) || 0);
+          telemetry.historyJib = rows.map(r => ((360 - ((Number(r.jib_yaw_deg) || 0) % 360)) + 360) % 360);
           let prevInc = 0.29;
           telemetry.historyIncline = rows.map(r => {
             const raw = Number(r.jib_deflection_deg);
