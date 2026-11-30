@@ -2340,8 +2340,8 @@
         };
       }
 
-      // Crane yaw in radians (inverted in 3D view so it slews in the same direction as the compass)
-      const jibRad = (-angleDeg * Math.PI) / 180;
+      // Crane yaw in radians (0 deg = North / -Z, 90 deg = East / +X, 270 deg = West / -X; matches compass)
+      const jibRad = (angleDeg * Math.PI) / 180;
       const cosJ = Math.cos(jibRad), sinJ = Math.sin(jibRad);
       function rotJib(x, y, z) {
         // Rotate clockwise around Y when viewed from top:
@@ -2607,8 +2607,8 @@
     }
 
     const crane3dCam = Object.freeze({
-      yaw: -0.60,
-      pitch: 0.05,
+      yaw: 0.0,
+      pitch: 0.22,
       panX: 0.50,
       panY: 0.72,
       zoom: 0.44
