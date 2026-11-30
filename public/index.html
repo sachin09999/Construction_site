@@ -2340,8 +2340,8 @@
         };
       }
 
-      // Crane yaw in radians (0 deg = North / +Z or -Z; match compass clockwise rotation)
-      const jibRad = (angleDeg * Math.PI) / 180;
+      // Crane yaw in radians (match inverted compass rotation)
+      const jibRad = (-angleDeg * Math.PI) / 180;
       const cosJ = Math.cos(jibRad), sinJ = Math.sin(jibRad);
       function rotJib(x, y, z) {
         // Rotate clockwise around Y when viewed from top:
