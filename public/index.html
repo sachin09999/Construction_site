@@ -2601,6 +2601,37 @@
       } catch (_) {}
     }
 
+    let compassSyncConfig = { offset_deg: 0, invert: true };
+    let lastRawYawDeg = null;
+
+    function computeSyncedJibAngle(rawYaw) {
+      const num = Number(rawYaw);
+      if (!Number.isFinite(num)) return telemetry.jibAngle;
+      const base = compassSyncConfig.invert ? (360 - (num % 360)) : (num % 360);
+      return ((base + Number(compassSyncConfig.offset_deg || 0)) % 360 + 360) % 360;
+    }
+
+    function applySyncConfig(cfg) {
+      if (!cfg) return;
+      compassSyncConfig = {
+        offset_deg: Number(cfg.offset_deg) || 0,
+        invert: cfg.invert !== undefined ? Boolean(cfg.invert) : true
+      };
+      if (lastRawYawDeg !== null) {
+        telemetry.jibAngle = computeSyncedJibAngle(lastRawYawDeg);
+      }
+    }
+
+    async function fetchSyncConfig() {
+      try {
+        const base = LIVE_API || window.location.origin;
+        const res = await fetch(`${base}/api/sync-config`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json && json.config) applySyncConfig(json.config);
+      } catch (_) {}
+    }
+
     function applyLiveTelemetry(tData = {}, stateOnline = true, lastCommand = null, cementItems = {}) {
       let changed = false;
 
@@ -2615,7 +2646,8 @@
 
       const yaw = isVal(tData.jib_yaw_deg) ? tData.jib_yaw_deg : (isVal(cementItems.jib_yaw_deg?.value) ? cementItems.jib_yaw_deg.value : null);
       if (isVal(yaw)) {
-        telemetry.jibAngle = ((360 - (Number(yaw) % 360)) + 360) % 360;
+        lastRawYawDeg = Number(yaw);
+        telemetry.jibAngle = computeSyncedJibAngle(lastRawYawDeg);
         if (!window.__hasInitialYaw) {
           window.__hasInitialYaw = true;
           crane3dSmoothAngle = telemetry.jibAngle;
@@ -2787,6 +2819,8 @@
               const patch = {};
               patch[msg.item_id] = msg.value;
               applyLiveTelemetry(patch, true, null);
+            } else if (msg.type === 'sync_config' && msg.data) {
+              applySyncConfig(msg.data);
             }
           } catch (_) {}
         };
@@ -2796,6 +2830,7 @@
     }
 
     function initLiveBackendConnection() {
+      fetchSyncConfig();
       fetchLiveSnapshot();
       setInterval(fetchLiveSnapshot, 1200);
       connectLiveWebSocket();
