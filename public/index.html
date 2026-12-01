@@ -1755,6 +1755,11 @@
 
     function setChartRange(range) {
       currentRange = range;
+      const dateInput = document.getElementById('historyDateFilter');
+      if (dateInput) dateInput.value = '';
+      Object.values(craneChartInstances).forEach(inst => {
+        if (inst && typeof inst.resetZoom === 'function') inst.resetZoom('none');
+      });
       document.querySelectorAll('.range-btn').forEach(btn => {
         const isMatch = btn.textContent.trim().toUpperCase() === range.toUpperCase();
         btn.classList.toggle('active', isMatch);
@@ -1849,7 +1854,41 @@
       if (!hasDate && (range === '7D' || range === '30D')) {
         return dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
       }
-      return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+
+    function buildTimeAlignedTicks(minMs, maxMs, range, hasDate) {
+      if (!Number.isFinite(minMs) || !Number.isFinite(maxMs) || maxMs <= minMs) return [];
+      const ticks = [];
+      if (!hasDate && (range === '7D' || range === '30D')) {
+        const dayStep = range === '30D' ? 5 : 1;
+        const d = new Date(minMs);
+        d.setHours(0, 0, 0, 0);
+        if (d.getTime() < minMs) d.setDate(d.getDate() + 1);
+        while (d.getTime() <= maxMs) {
+          ticks.push({ value: d.getTime() });
+          d.setDate(d.getDate() + dayStep);
+        }
+        return ticks;
+      }
+      if (hasDate || range === '24H') {
+        const d = new Date(minMs);
+        d.setHours(0, 0, 0, 0);
+        while (d.getTime() < minMs) d.setHours(d.getHours() + 4);
+        while (d.getTime() <= maxMs) {
+          ticks.push({ value: d.getTime() });
+          d.setHours(d.getHours() + 4);
+        }
+        return ticks;
+      }
+      // 1H: clean 10-minute boundaries
+      const step = 10 * 60 * 1000;
+      let t = Math.ceil(minMs / step) * step;
+      while (t <= maxMs) {
+        ticks.push({ value: t });
+        t += step;
+      }
+      return ticks;
     }
 
     function drawSingleChart(canvasId, data, lineColor, minVal, maxVal, yTitle, unit) {
@@ -1880,7 +1919,9 @@
       if (existing && existing.canvas === canvas) {
         existing.data.datasets[0].data = points;
         existing.data.datasets[0].label = yTitle || unit;
-        if (!(existing.isZoomedOrPanned && existing.isZoomedOrPanned())) {
+        const rangeChanged = existing.__lastRange !== currentRange;
+        existing.__lastRange = currentRange;
+        if (rangeChanged || !(existing.isZoomedOrPanned && existing.isZoomedOrPanned())) {
           existing.options.scales.x.min = xMin;
           existing.options.scales.x.max = xMax;
         }
@@ -1964,12 +2005,16 @@
                 font: { family: 'Chakra Petch', weight: '900', size: 33 }
               },
               grid: { color: 'rgba(255,255,255,0.12)' },
+              afterBuildTicks: (axis) => {
+                const hasDateFilter = Boolean(document.getElementById('historyDateFilter')?.value);
+                const aligned = buildTimeAlignedTicks(axis.min, axis.max, currentRange, hasDateFilter);
+                if (aligned.length >= 2) axis.ticks = aligned;
+              },
               ticks: {
                 color: '#FFFFFF',
                 padding: 8,
                 maxRotation: 0,
-                autoSkip: true,
-                maxTicksLimit: 6,
+                autoSkip: false,
                 font: { family: 'Chakra Petch', weight: '800', size: 28 },
                 callback: (val) => formatXAxisTick(val, currentRange, Boolean(document.getElementById('historyDateFilter')?.value))
               }
