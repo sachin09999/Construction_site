@@ -2543,11 +2543,11 @@
         const t = now * 0.001;
 
         const diff = ((telemetry.jibAngle - crane3dSmoothAngle + 540) % 360) - 180;
-        if (Math.abs(diff) < 0.15) {
+        if (Math.abs(diff) < 0.1) {
           crane3dSmoothAngle = telemetry.jibAngle;
         } else {
-          // Smooth 60fps interpolation that tracks real-time crane speed without falling behind or drifting after stop
-          const step = diff * (1 - Math.exp(-8.5 * dt));
+          // Smooth 60fps glide that stays synced with real-time crane motion without building backlog
+          const step = diff * (1 - Math.exp(-3.2 * dt));
           crane3dSmoothAngle = (crane3dSmoothAngle + step + 360) % 360;
         }
 
@@ -2622,8 +2622,7 @@
 
     async function fetchSyncConfig() {
       try {
-        const base = LIVE_API || window.location.origin;
-        const res = await fetch(`${base}/api/sync-config`, { cache: 'no-store' });
+        const res = await fetch(`${window.location.origin}/api/sync-config`, { cache: 'no-store' });
         if (!res.ok) return;
         const json = await res.json();
         if (json && json.config) applySyncConfig(json.config);
@@ -2644,13 +2643,21 @@
 
       const yaw = isVal(tData.jib_yaw_deg) ? tData.jib_yaw_deg : (isVal(cementItems.jib_yaw_deg?.value) ? cementItems.jib_yaw_deg.value : null);
       if (isVal(yaw)) {
-        lastRawYawDeg = Number(yaw);
-        telemetry.jibAngle = computeSyncedJibAngle(lastRawYawDeg);
+        const numYaw = Number(yaw);
         if (!window.__hasInitialYaw) {
           window.__hasInitialYaw = true;
+          lastRawYawDeg = numYaw;
+          telemetry.jibAngle = computeSyncedJibAngle(lastRawYawDeg);
           crane3dSmoothAngle = telemetry.jibAngle;
+          changed = true;
+        } else {
+          const rawDelta = Math.abs((((numYaw - (lastRawYawDeg ?? numYaw)) + 540) % 360) - 180);
+          if (rawDelta >= 0.35) {
+            lastRawYawDeg = numYaw;
+            telemetry.jibAngle = computeSyncedJibAngle(lastRawYawDeg);
+            changed = true;
+          }
         }
-        changed = true;
       }
 
       // Compress & smooth noisy inclinometer spikes into a near-constant tiny deflection (~0.15°–0.44°)
@@ -2829,6 +2836,7 @@
 
     function initLiveBackendConnection() {
       fetchSyncConfig();
+      setInterval(fetchSyncConfig, 2000);
       fetchLiveSnapshot();
       setInterval(fetchLiveSnapshot, 500);
       connectLiveWebSocket();
