@@ -126,7 +126,7 @@
     }
 
     .tab-projector {
-      font-size: clamp(1.26rem, 1.62vw, 1.92rem);
+      font-size: clamp(1.385rem, calc(1.62vw + 2px), 2.045rem);
       letter-spacing: 0.04em;
     }
 
@@ -1949,7 +1949,7 @@
                 display: true,
                 text: xAxisTitle,
                 color: '#FFE600',
-                font: { family: 'Chakra Petch', weight: '900', size: 27 }
+                font: { family: 'Chakra Petch', weight: '900', size: 29 }
               },
               grid: { color: 'rgba(255,255,255,0.12)' },
               ticks: {
@@ -1958,7 +1958,7 @@
                 maxRotation: 0,
                 autoSkip: true,
                 maxTicksLimit: 6,
-                font: { family: 'Chakra Petch', weight: '800', size: 22 },
+                font: { family: 'Chakra Petch', weight: '800', size: 24 },
                 callback: (val) => formatXAxisTick(val, currentRange, Boolean(document.getElementById('historyDateFilter')?.value))
               }
             },
@@ -1969,13 +1969,13 @@
                 display: true,
                 text: yTitle || unit,
                 color: lineColor || '#FFE600',
-                font: { family: 'Chakra Petch', weight: '900', size: 27 }
+                font: { family: 'Chakra Petch', weight: '900', size: 29 }
               },
               grid: { color: 'rgba(255,255,255,0.18)' },
               ticks: {
                 color: '#FFFFFF',
                 padding: 8,
-                font: { family: 'Chakra Petch', weight: '800', size: 24 }
+                font: { family: 'Chakra Petch', weight: '800', size: 26 }
               }
             }
           }
