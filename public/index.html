@@ -1587,11 +1587,11 @@
     let lastHistoryPushMs = 0;
     function pushHistorySample(force = false) {
       if (!force) {
-        if (currentRange !== '1H') return;
+        if (currentRange !== '1H') return false;
         const dateInput = document.getElementById('historyDateFilter');
-        if (dateInput && dateInput.value) return;
+        if (dateInput && dateInput.value) return false;
         const now = Date.now();
-        if (now - lastHistoryPushMs < 5000) return;
+        if (now - lastHistoryPushMs < 5000) return false;
         lastHistoryPushMs = now;
       }
       const lbl = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -1603,6 +1603,7 @@
       if (telemetry.historyIncline.length > 250) telemetry.historyIncline.shift();
       telemetry.historyLabels.push(lbl);
       if (telemetry.historyLabels.length > 250) telemetry.historyLabels.shift();
+      return true;
     }
 
     setInterval(() => {
@@ -1817,11 +1818,24 @@
       const labels = (telemetry.historyLabels && telemetry.historyLabels.length === data.length)
         ? telemetry.historyLabels
         : data.map((_, i) => `#${i + 1}`);
-      const grad = ctx.createLinearGradient(0, 0, 0, 320);
-      grad.addColorStop(0, 'rgba(255, 230, 0, 0.32)');
-      grad.addColorStop(1, 'rgba(255, 230, 0, 0.02)');
 
-      if (craneChartInstances[canvasId]) craneChartInstances[canvasId].destroy();
+      const existing = craneChartInstances[canvasId];
+      if (existing && existing.canvas === canvas) {
+        existing.data.labels = labels;
+        existing.data.datasets[0].data = data;
+        existing.data.datasets[0].label = yTitle || unit;
+        existing.options.scales.y.min = minVal;
+        existing.options.scales.y.max = maxVal;
+        existing.options.scales.y.title.text = yTitle || unit;
+        existing.update('none');
+        return;
+      }
+
+      const grad = ctx.createLinearGradient(0, 0, 0, 320);
+      grad.addColorStop(0, 'rgba(255, 230, 0, 0.34)');
+      grad.addColorStop(1, 'rgba(255, 230, 0, 0.03)');
+
+      if (existing) existing.destroy();
       craneChartInstances[canvasId] = new Chart(ctx, {
         type: 'line',
         data: {
@@ -1831,12 +1845,12 @@
             data,
             borderColor: lineColor || '#FFE600',
             backgroundColor: grad,
-            borderWidth: 3,
+            borderWidth: 4.5,
             pointRadius: 0,
-            pointHoverRadius: 6,
+            pointHoverRadius: 7,
             pointHoverBackgroundColor: '#FFFFFF',
             pointHoverBorderColor: lineColor || '#FFE600',
-            pointHoverBorderWidth: 2.5,
+            pointHoverBorderWidth: 3,
             tension: 0.25,
             fill: true,
             spanGaps: true
@@ -1845,20 +1859,20 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          animation: { duration: 150 },
+          animation: false,
           interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: { display: false },
             tooltip: {
               enabled: true,
-              backgroundColor: 'rgba(10, 14, 22, 0.92)',
+              backgroundColor: 'rgba(10, 14, 22, 0.94)',
               titleColor: '#FFE600',
               bodyColor: '#FFFFFF',
-              borderColor: 'rgba(255, 230, 0, 0.75)',
-              borderWidth: 1.5,
-              padding: 10,
-              titleFont: { family: 'Chakra Petch', weight: '700', size: 14 },
-              bodyFont: { family: 'Chakra Petch', weight: '700', size: 15 },
+              borderColor: 'rgba(255, 230, 0, 0.85)',
+              borderWidth: 2,
+              padding: 12,
+              titleFont: { family: 'Chakra Petch', weight: '800', size: 16 },
+              bodyFont: { family: 'Chakra Petch', weight: '800', size: 17 },
               callbacks: {
                 label: (c) => ` ${Number(c.parsed.y).toFixed(2)} ${unit || ''}`
               }
@@ -1870,16 +1884,16 @@
                 display: true,
                 text: 'TIME',
                 color: '#FFE600',
-                font: { family: 'Chakra Petch', weight: '700', size: 18 }
+                font: { family: 'Chakra Petch', weight: '900', size: 22 }
               },
-              grid: { color: 'rgba(255,255,255,0.1)' },
+              grid: { color: 'rgba(255,255,255,0.12)' },
               ticks: {
                 color: '#FFFFFF',
                 padding: 8,
                 maxRotation: 0,
                 autoSkip: true,
                 maxTicksLimit: 6,
-                font: { family: 'Chakra Petch', weight: '700', size: 16 }
+                font: { family: 'Chakra Petch', weight: '800', size: 20 }
               }
             },
             y: {
@@ -1889,13 +1903,13 @@
                 display: true,
                 text: yTitle || unit,
                 color: lineColor || '#FFE600',
-                font: { family: 'Chakra Petch', weight: '700', size: 18 }
+                font: { family: 'Chakra Petch', weight: '900', size: 22 }
               },
-              grid: { color: 'rgba(255,255,255,0.16)' },
+              grid: { color: 'rgba(255,255,255,0.18)' },
               ticks: {
                 color: '#FFFFFF',
                 padding: 8,
-                font: { family: 'Chakra Petch', weight: '700', size: 16 }
+                font: { family: 'Chakra Petch', weight: '800', size: 20 }
               }
             }
           }
@@ -2536,14 +2550,16 @@
       telemetry.isSimulating = false;
 
       if (changed) {
-        pushHistorySample();
+        const pushed = pushHistorySample();
         updateDashboardUI();
-        const histView = document.getElementById('view-history');
-        if (histView && !histView.classList.contains('hidden')) {
-          drawAllHistoryCharts();
-        }
-        if (typeof modalActiveType !== 'undefined' && modalActiveType) {
-          drawMaximizedChart();
+        if (pushed) {
+          const histView = document.getElementById('view-history');
+          if (histView && !histView.classList.contains('hidden')) {
+            drawAllHistoryCharts();
+          }
+          if (typeof modalActiveType !== 'undefined' && modalActiveType) {
+            drawMaximizedChart();
+          }
         }
       }
     }
