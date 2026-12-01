@@ -42,25 +42,7 @@ db.exec(`
     payload_json TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_uc_telemetry_received_at ON telemetry_history(received_at);
-  CREATE TABLE IF NOT EXISTS compass_sync_config (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    offset_deg REAL NOT NULL DEFAULT 0,
-    invert INTEGER NOT NULL DEFAULT 1,
-    updated_at TEXT
-  );
-  INSERT OR IGNORE INTO compass_sync_config (id, offset_deg, invert, updated_at)
-  VALUES (1, 0, 1, datetime('now'));
 `);
-
-function getCompassSyncConfig() {
-  const row = db.prepare('SELECT offset_deg, invert, updated_at FROM compass_sync_config WHERE id = 1').get();
-  if (!row) return { offset_deg: 0, invert: true, updated_at: null };
-  return {
-    offset_deg: Number(row.offset_deg) || 0,
-    invert: Boolean(row.invert),
-    updated_at: row.updated_at || null
-  };
-}
 
 const insertTelemetry = db.prepare(`
   INSERT INTO telemetry_history (
@@ -91,47 +73,6 @@ app.get(['/widget/sensor', '/widget/live', '/widget'], (req, res) => {
 // Dedicated Hardware Diagnostic & Telemetry Log Route
 app.get(['/diag', '/diagnostics', '/debug'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'diag.html'));
-});
-
-// Dedicated Admin Route for Manual Model & Compass Direction Sync
-app.get(['/sync', '/admin/sync', '/compass-sync'], (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'sync.html'));
-});
-
-app.get('/api/sync-config', (req, res) => {
-  res.json({
-    ok: true,
-    config: getCompassSyncConfig(),
-    raw_yaw_deg: latestTelemetry ? latestTelemetry.jib_yaw_deg : null
-  });
-});
-
-app.post('/api/sync-config', (req, res) => {
-  const body = req.body || {};
-  const current = getCompassSyncConfig();
-  let offsetDeg = current.offset_deg;
-  if (body.offset_deg !== undefined && body.offset_deg !== null) {
-    const parsed = Number(body.offset_deg);
-    if (!Number.isFinite(parsed)) {
-      return res.status(400).json({ ok: false, error: 'offset_deg must be a finite number' });
-    }
-    offsetDeg = Math.round((((parsed % 360) + 360) % 360) * 10) / 10;
-  }
-  const invert = body.invert !== undefined ? Boolean(body.invert) : current.invert;
-  const updatedAt = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO compass_sync_config (id, offset_deg, invert, updated_at)
-    VALUES (1, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      offset_deg = excluded.offset_deg,
-      invert = excluded.invert,
-      updated_at = excluded.updated_at
-  `).run(offsetDeg, invert ? 1 : 0, updatedAt);
-
-  const config = { offset_deg: offsetDeg, invert, updated_at: updatedAt };
-  broadcastLegacy('sync_config', config);
-  logDiag('SUCCESS', 'SYSTEM', `Compass & 3D model sync updated: offset=${offsetDeg}°, invert=${invert}`, config);
-  res.json({ ok: true, config });
 });
 
 // Diagnostic Log Ring Buffer (Last 250 in-memory system events)
@@ -959,7 +900,7 @@ async function syncFromPort4000() {
     } catch (_) {}
   }
 }
-setInterval(syncFromPort4000, 250).unref();
+setInterval(syncFromPort4000, 500).unref();
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[BACKEND] ${DEVICE_ID} listening on http://0.0.0.0:${PORT}`);
