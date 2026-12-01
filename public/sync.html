@@ -115,6 +115,37 @@
             <div id="offsetReadout" class="text-xl sm:text-2xl font-black text-white mt-1">0.0°</div>
           </div>
         </div>
+
+        <!-- Live Camera Stream URL & 2-Click Visual Sync -->
+        <div class="sub-tile p-3.5 flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs sm:text-sm font-extrabold uppercase text-[#FFE600]">CAMERA STREAM PREVIEW</div>
+              <div class="text-xs text-white/60">Paste HTTP/MJPEG/MP4/go2rtc URL to view live &amp; pick angle directly</div>
+            </div>
+            <button id="pickAngleBtn" onclick="toggleAnglePicker()"
+              class="px-3 py-1.5 rounded-lg bg-[#FF6D00]/20 hover:bg-[#FF6D00]/35 border border-[#FF6D00]/70 text-[#FF8F00] font-black text-xs uppercase tracking-wider cursor-pointer">
+              Pick Angle (Mast → Tip)
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="streamUrlInput" type="text" placeholder="http://192.168.x.x:1984/stream.html?src=nvr_1 or /api/frame.jpeg"
+              class="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/20 text-white text-xs sm:text-sm focus:outline-none focus:border-[#FFE600]" />
+            <button onclick="loadStreamUrl()"
+              class="px-3.5 py-2 rounded-xl bg-[#FFE600] text-black font-black text-xs uppercase tracking-wider hover:bg-[#ffea33] shrink-0 cursor-pointer">
+              Load
+            </button>
+            <button onclick="clearStreamUrl()"
+              class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 font-bold text-xs uppercase shrink-0 cursor-pointer">
+              Clear
+            </button>
+          </div>
+          <div id="streamHint" class="text-xs text-white/55 hidden"></div>
+          <div id="streamStage" class="relative w-full aspect-video rounded-xl overflow-hidden bg-black/70 border border-white/10 hidden">
+            <div id="streamMediaMount" class="w-full h-full"></div>
+            <canvas id="streamOverlayCanvas" class="absolute inset-0 w-full h-full hidden cursor-crosshair"></canvas>
+          </div>
+        </div>
       </section>
 
       <!-- Right: Manual Calibration Controls -->
@@ -166,6 +197,10 @@
             <button onclick="nudgeOffset(5)" class="py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/15 text-xs font-bold cursor-pointer">+5°</button>
             <button onclick="nudgeOffset(10)" class="py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/15 text-xs font-bold cursor-pointer">+10°</button>
           </div>
+          <button onclick="nudgeOffset(180); saveSyncConfig();"
+            class="w-full py-2 rounded-xl bg-[#FFE600]/15 hover:bg-[#FFE600]/25 border border-[#FFE600]/60 text-[#FFE600] font-black text-xs uppercase tracking-wider cursor-pointer">
+            1-Click Flip 180° (Opposite Direction)
+          </button>
         </div>
 
         <!-- Step 3: Rotation Direction (CW / CCW) -->
@@ -449,7 +484,7 @@
         if (Math.abs(diff) < 0.1) {
           smoothAngle = target;
         } else {
-          const step = diff * (1 - Math.exp(-3.2 * dt));
+          const step = diff * (1 - Math.exp(-5.0 * dt));
           smoothAngle = normDeg(smoothAngle + step);
         }
 
@@ -461,6 +496,134 @@
       }
       requestAnimationFrame(frame);
     }
+
+    // Camera Stream URL & 2-Click Visual Angle Picker
+    let pickMode = false;
+    let pickPoints = [];
+
+    function renderStream(url) {
+      const stage = document.getElementById('streamStage');
+      const mount = document.getElementById('streamMediaMount');
+      const hint = document.getElementById('streamHint');
+      mount.innerHTML = '';
+      hint.classList.add('hidden');
+      if (!url) {
+        stage.classList.add('hidden');
+        return;
+      }
+      if (/^rtsp:\/\//i.test(url)) {
+        stage.classList.add('hidden');
+        hint.textContent = 'Browsers cannot play raw rtsp:// directly. Use your go2rtc HTTP URL instead, e.g. http://<host>:1984/stream.html?src=nvr_1 or http://<host>:1984/api/frame.jpeg?src=nvr_1';
+        hint.classList.remove('hidden');
+        return;
+      }
+      stage.classList.remove('hidden');
+      const lower = url.toLowerCase();
+      if (/\.(mjpeg|mjpg|jpg|jpeg|png|webp)(\?|$)/i.test(lower) || lower.includes('frame.jpeg') || lower.includes('mjpeg')) {
+        const img = document.createElement('img');
+        img.src = url;
+        img.alt = 'Live Crane Stream';
+        img.className = 'w-full h-full object-contain';
+        mount.appendChild(img);
+      } else if (/\.(mp4|webm|m3u8)(\?|$)/i.test(lower) || lower.includes('stream.mp4')) {
+        const vid = document.createElement('video');
+        vid.src = url;
+        vid.autoplay = true;
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.controls = true;
+        vid.className = 'w-full h-full object-contain';
+        mount.appendChild(vid);
+      } else {
+        const ifr = document.createElement('iframe');
+        ifr.src = url;
+        ifr.allow = 'autoplay; fullscreen';
+        ifr.className = 'w-full h-full border-0';
+        mount.appendChild(ifr);
+      }
+    }
+
+    function loadStreamUrl() {
+      const val = document.getElementById('streamUrlInput').value.trim();
+      try { localStorage.setItem('uc_sync_stream_url', val); } catch (_) {}
+      renderStream(val);
+    }
+
+    function clearStreamUrl() {
+      document.getElementById('streamUrlInput').value = '';
+      try { localStorage.removeItem('uc_sync_stream_url'); } catch (_) {}
+      if (pickMode) toggleAnglePicker();
+      renderStream('');
+    }
+
+    function toggleAnglePicker() {
+      const overlay = document.getElementById('streamOverlayCanvas');
+      const btn = document.getElementById('pickAngleBtn');
+      const stage = document.getElementById('streamStage');
+      if (stage.classList.contains('hidden')) {
+        document.getElementById('streamHint').textContent = 'Load a camera stream URL first, then click Pick Angle.';
+        document.getElementById('streamHint').classList.remove('hidden');
+        return;
+      }
+      pickMode = !pickMode;
+      pickPoints = [];
+      if (pickMode) {
+        overlay.width = stage.clientWidth || 640;
+        overlay.height = stage.clientHeight || 360;
+        overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
+        overlay.classList.remove('hidden');
+        btn.textContent = 'Click 1: Mast Center...';
+        btn.className = 'px-3 py-1.5 rounded-lg bg-[#FFE600] text-black font-black text-xs uppercase tracking-wider cursor-pointer';
+      } else {
+        overlay.classList.add('hidden');
+        btn.textContent = 'Pick Angle (Mast → Tip)';
+        btn.className = 'px-3 py-1.5 rounded-lg bg-[#FF6D00]/20 hover:bg-[#FF6D00]/35 border border-[#FF6D00]/70 text-[#FF8F00] font-black text-xs uppercase tracking-wider cursor-pointer';
+      }
+    }
+
+    document.getElementById('streamOverlayCanvas').addEventListener('click', (e) => {
+      if (!pickMode) return;
+      const overlay = e.currentTarget;
+      const rect = overlay.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (overlay.width / rect.width);
+      const y = (e.clientY - rect.top) * (overlay.height / rect.height);
+      pickPoints.push({ x, y });
+
+      const ctx = overlay.getContext('2d');
+      ctx.fillStyle = pickPoints.length === 1 ? '#FF3D00' : '#FFE600';
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      const btn = document.getElementById('pickAngleBtn');
+      if (pickPoints.length === 1) {
+        btn.textContent = 'Click 2: Jib Tip...';
+      } else if (pickPoints.length >= 2) {
+        const [p1, p2] = pickPoints;
+        ctx.strokeStyle = '#FFE600';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+
+        // Screen coords: up (-Y) is 0° North, right (+X) is 90° East
+        const deg = normDeg((Math.atan2(p2.x - p1.x, -(p2.y - p1.y)) * 180) / Math.PI);
+        const rounded = Math.round(deg * 10) / 10;
+        document.getElementById('targetDirSlider').value = rounded;
+        document.getElementById('targetDirInput').value = rounded;
+        matchPhysicalDirection();
+        setTimeout(() => { if (pickMode) toggleAnglePicker(); }, 600);
+      }
+    });
+
+    try {
+      const savedUrl = localStorage.getItem('uc_sync_stream_url');
+      if (savedUrl) {
+        document.getElementById('streamUrlInput').value = savedUrl;
+        renderStream(savedUrl);
+      }
+    } catch (_) {}
 
     init();
   </script>

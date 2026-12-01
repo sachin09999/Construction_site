@@ -2542,12 +2542,21 @@
         lastTickNow = now;
         const t = now * 0.001;
 
+        const sinceLastYaw = (now - (window.__lastYawUpdateMs || now)) * 0.001;
+        if (sinceLastYaw > 0.75) {
+          window.__craneAngularVel = (window.__craneAngularVel || 0) * Math.exp(-8 * dt);
+        }
+
         const diff = ((telemetry.jibAngle - crane3dSmoothAngle + 540) % 360) - 180;
-        if (Math.abs(diff) < 0.1) {
+        const vel = window.__craneAngularVel || 0;
+        if (Math.abs(vel) > 0.5 && sinceLastYaw <= 0.75) {
+          // Continuous steady-velocity motion between packets + gentle phase-lock (no pulsing or gaps)
+          const step = vel * dt + diff * Math.min(0.25, 2.2 * dt);
+          crane3dSmoothAngle = (crane3dSmoothAngle + step + 360) % 360;
+        } else if (Math.abs(diff) < 0.1) {
           crane3dSmoothAngle = telemetry.jibAngle;
         } else {
-          // Smooth 60fps glide that stays synced with real-time crane motion without building backlog
-          const step = diff * (1 - Math.exp(-3.2 * dt));
+          const step = diff * (1 - Math.exp(-5.0 * dt));
           crane3dSmoothAngle = (crane3dSmoothAngle + step + 360) % 360;
         }
 
@@ -2644,17 +2653,31 @@
       const yaw = isVal(tData.jib_yaw_deg) ? tData.jib_yaw_deg : (isVal(cementItems.jib_yaw_deg?.value) ? cementItems.jib_yaw_deg.value : null);
       if (isVal(yaw)) {
         const numYaw = Number(yaw);
+        const nowMs = performance.now();
         if (!window.__hasInitialYaw) {
           window.__hasInitialYaw = true;
           lastRawYawDeg = numYaw;
           telemetry.jibAngle = computeSyncedJibAngle(lastRawYawDeg);
           crane3dSmoothAngle = telemetry.jibAngle;
+          window.__craneAngularVel = 0;
+          window.__lastYawUpdateMs = nowMs;
           changed = true;
         } else {
           const rawDelta = Math.abs((((numYaw - (lastRawYawDeg ?? numYaw)) + 540) % 360) - 180);
           if (rawDelta >= 0.35) {
+            const prevAngle = telemetry.jibAngle;
+            const nextAngle = computeSyncedJibAngle(numYaw);
+            const angleDelta = ((nextAngle - prevAngle + 540) % 360) - 180;
+            const packetDt = (nowMs - (window.__lastYawUpdateMs || nowMs)) * 0.001;
+            if (packetDt > 0.05 && packetDt < 2.5) {
+              const instVel = Math.max(-45, Math.min(45, angleDelta / packetDt));
+              window.__craneAngularVel = (window.__craneAngularVel || 0) * 0.45 + instVel * 0.55;
+            } else {
+              window.__craneAngularVel = 0;
+            }
+            window.__lastYawUpdateMs = nowMs;
             lastRawYawDeg = numYaw;
-            telemetry.jibAngle = computeSyncedJibAngle(lastRawYawDeg);
+            telemetry.jibAngle = nextAngle;
             changed = true;
           }
         }
