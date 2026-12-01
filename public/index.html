@@ -2615,17 +2615,17 @@
       // Never fabricate jibAngle/incline/power/voltage when crane_motion is forward/reverse
       telemetry.isSimulating = false;
 
+      const pushed = pushHistorySample();
       if (changed) {
-        const pushed = pushHistorySample();
         updateDashboardUI();
-        if (pushed) {
-          const histView = document.getElementById('view-history');
-          if (histView && !histView.classList.contains('hidden')) {
-            drawAllHistoryCharts();
-          }
-          if (typeof modalActiveType !== 'undefined' && modalActiveType) {
-            drawMaximizedChart();
-          }
+      }
+      if (pushed) {
+        const histView = document.getElementById('view-history');
+        if (histView && !histView.classList.contains('hidden')) {
+          drawAllHistoryCharts();
+        }
+        if (typeof modalActiveType !== 'undefined' && modalActiveType) {
+          drawMaximizedChart();
         }
       }
     }

@@ -415,11 +415,11 @@ app.get('/api/history', async (req, res) => {
                jib_deflection_deg, current_session_time_sec, total_operation_time_sec,
                mpu_ok, mag_ok, ina226_ok
         FROM numbered
-        WHERE (rn - 1) % MAX(1, total / ?) = 0
+        WHERE (rn - 1) % MAX(1, (total + ? - 1) / ?) = 0 OR rn = total
         ORDER BY received_at ASC
         LIMIT ?
       `;
-      rows = db.prepare(sql).all(dateStr + '%', limit, limit);
+      rows = db.prepare(sql).all(dateStr + '%', limit, limit, limit);
 
     } else {
       if (!ranges[range]) return res.status(400).json({ success: false, error: 'invalid range' });
@@ -451,11 +451,11 @@ app.get('/api/history', async (req, res) => {
                jib_deflection_deg, current_session_time_sec, total_operation_time_sec,
                mpu_ok, mag_ok, ina226_ok
         FROM numbered
-        WHERE (rn - 1) % MAX(1, total / ?) = 0
+        WHERE (rn - 1) % MAX(1, (total + ? - 1) / ?) = 0 OR rn = total
         ORDER BY received_at ASC
         LIMIT ?
       `;
-      rows = db.prepare(sql).all(since, refTime, limit, limit);
+      rows = db.prepare(sql).all(since, refTime, limit, limit, limit);
 
       // If window has fewer than 2 records (e.g. fresh DB), fallback to latest stored records
       if (!rows || rows.length < 2) {
