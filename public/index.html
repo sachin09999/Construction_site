@@ -2340,7 +2340,7 @@
         };
       }
 
-      // Crane yaw in radians (0 deg = North / -Z, 90 deg = East / +X, 270 deg = West / -X; matches compass)
+      // Crane yaw in radians (0 deg = North / -Z, 90 deg = East / +X, 180 deg = South / +Z, 270 deg = West / -X)
       const jibRad = (angleDeg * Math.PI) / 180;
       const cosJ = Math.cos(jibRad), sinJ = Math.sin(jibRad);
       function rotJib(x, y, z) {
@@ -2608,10 +2608,10 @@
 
     const crane3dCam = Object.freeze({
       yaw: 0.0,
-      pitch: 0.22,
+      pitch: 0.48,
       panX: 0.50,
-      panY: 0.72,
-      zoom: 0.44
+      panY: 0.65,
+      zoom: 0.42
     });
 
     function startCrane3DSimulation() {
@@ -2714,13 +2714,8 @@
         if (uc) uc.textContent = `${(Number(total) / 3600).toFixed(1)} hrs`;
       }
 
-      let motion = tData.crane_motion || cementItems.crane_motion?.value;
-      if (!motion && lastCommand && lastCommand.method) {
-        if (lastCommand.method === 'setForward') motion = 'forward';
-        else if (lastCommand.method === 'setReverse') motion = 'reverse';
-        else if (lastCommand.method === 'setStop') motion = 'stop';
-      }
-      telemetry.isSimulating = (motion === 'forward' || motion === 'reverse');
+      // Never fabricate jibAngle/incline/power/voltage when crane_motion is forward/reverse
+      telemetry.isSimulating = false;
 
       if (changed) {
         pushHistorySample();
