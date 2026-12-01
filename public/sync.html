@@ -446,12 +446,10 @@
         lastNow = now;
         const target = computeSyncedAngle(rawYawDeg, draftConfig);
         const diff = ((target - smoothAngle + 540) % 360) - 180;
-        if (Math.abs(diff) < 0.05) {
+        if (Math.abs(diff) < 0.15) {
           smoothAngle = target;
         } else {
-          const maxStep = 10 * dt;
-          const easeStep = diff * (1 - Math.exp(-1.4 * dt));
-          const step = Math.abs(easeStep) > maxStep ? Math.sign(diff) * maxStep : easeStep;
+          const step = diff * (1 - Math.exp(-8.5 * dt));
           smoothAngle = normDeg(smoothAngle + step);
         }
 

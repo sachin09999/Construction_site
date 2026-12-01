@@ -2543,13 +2543,11 @@
         const t = now * 0.001;
 
         const diff = ((telemetry.jibAngle - crane3dSmoothAngle + 540) % 360) - 180;
-        if (Math.abs(diff) < 0.05) {
+        if (Math.abs(diff) < 0.15) {
           crane3dSmoothAngle = telemetry.jibAngle;
         } else {
-          // Slow, smooth, frame-rate-independent slew with capped angular speed so compass & 3D crane stay synced in real time
-          const maxStep = 10 * dt;
-          const easeStep = diff * (1 - Math.exp(-1.4 * dt));
-          const step = Math.abs(easeStep) > maxStep ? Math.sign(diff) * maxStep : easeStep;
+          // Smooth 60fps interpolation that tracks real-time crane speed without falling behind or drifting after stop
+          const step = diff * (1 - Math.exp(-8.5 * dt));
           crane3dSmoothAngle = (crane3dSmoothAngle + step + 360) % 360;
         }
 
