@@ -1718,16 +1718,39 @@
       return { xTicks, xTitle, yMin, yMax };
     }
 
+    function setHistoryLoading(isLoading, msg = 'LOADING DATA...') {
+      ['view-history', 'chartMaximizeModal'].forEach(hostId => {
+        const host = document.getElementById(hostId);
+        if (!host) return;
+        let overlay = host.querySelector('.history-loading-overlay');
+        if (!overlay) {
+          if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+          overlay = document.createElement('div');
+          overlay.className = 'history-loading-overlay hidden absolute inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-sm rounded-2xl pointer-events-none';
+          overlay.innerHTML = `
+            <div class="flex flex-col items-center gap-3 px-6 py-4 rounded-2xl border-2 border-[#FFE600]/80 bg-black/75 shadow-[0_0_24px_rgba(255,230,0,0.3)]">
+              <svg class="w-10 h-10 text-[#FFE600] animate-spin" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+              </svg>
+              <span class="history-loading-text text-xl sm:text-2xl font-black uppercase tracking-widest text-[#FFE600]">LOADING...</span>
+            </div>
+          `;
+          host.appendChild(overlay);
+        }
+        const txt = overlay.querySelector('.history-loading-text');
+        if (txt) txt.textContent = msg;
+        overlay.classList.toggle('hidden', !isLoading);
+      });
+    }
+
     function setChartRange(range) {
       currentRange = range;
       document.querySelectorAll('.range-btn').forEach(btn => {
         const isMatch = btn.textContent.trim().toUpperCase() === range.toUpperCase();
         btn.classList.toggle('active', isMatch);
       });
-      buildRangeSampleSeries(range);
       fetchLiveHistory(range, null);
-      drawAllHistoryCharts();
-      if (modalActiveType) drawMaximizedChart();
     }
 
     function setMaxModalRange(range) {
@@ -2619,6 +2642,7 @@
 
     async function fetchLiveHistory(range, dateStr) {
       if (!LIVE_API) return;
+      setHistoryLoading(true, `LOADING ${dateStr || range || '1H'} DATA...`);
       try {
         let url = `${LIVE_API}/api/history?limit=250`;
         if (dateStr) url += `&date=${encodeURIComponent(dateStr)}`;
@@ -2637,10 +2661,18 @@
             const dt = new Date(typeof rawTs === 'number' && rawTs < 1e12 ? rawTs * 1000 : rawTs);
             return Number.isNaN(dt.getTime()) ? String(rawTs) : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           });
-          drawAllHistoryCharts();
-          if (typeof modalActiveType !== 'undefined' && modalActiveType) drawMaximizedChart();
+        } else {
+          telemetry.historyPower = [];
+          telemetry.historyJib = [];
+          telemetry.historyIncline = [];
+          telemetry.historyLabels = [];
         }
-      } catch (_) {}
+        drawAllHistoryCharts();
+        if (typeof modalActiveType !== 'undefined' && modalActiveType) drawMaximizedChart();
+      } catch (_) {
+      } finally {
+        setHistoryLoading(false);
+      }
     }
 
     function connectLiveWebSocket() {
