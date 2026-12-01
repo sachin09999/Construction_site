@@ -449,8 +449,8 @@
         if (Math.abs(diff) < 0.05) {
           smoothAngle = target;
         } else {
-          const maxStep = 32 * dt;
-          const easeStep = diff * (1 - Math.exp(-3.0 * dt));
+          const maxStep = 10 * dt;
+          const easeStep = diff * (1 - Math.exp(-1.4 * dt));
           const step = Math.abs(easeStep) > maxStep ? Math.sign(diff) * maxStep : easeStep;
           smoothAngle = normDeg(smoothAngle + step);
         }

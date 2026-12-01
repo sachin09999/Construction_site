@@ -959,7 +959,7 @@ async function syncFromPort4000() {
     } catch (_) {}
   }
 }
-setInterval(syncFromPort4000, 500).unref();
+setInterval(syncFromPort4000, 250).unref();
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[BACKEND] ${DEVICE_ID} listening on http://0.0.0.0:${PORT}`);

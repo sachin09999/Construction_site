@@ -2546,9 +2546,9 @@
         if (Math.abs(diff) < 0.05) {
           crane3dSmoothAngle = telemetry.jibAngle;
         } else {
-          // Gentle, frame-rate-independent slew with capped angular speed so compass & 3D crane stay synced and move smoothly
-          const maxStep = 32 * dt;
-          const easeStep = diff * (1 - Math.exp(-3.0 * dt));
+          // Slow, smooth, frame-rate-independent slew with capped angular speed so compass & 3D crane stay synced in real time
+          const maxStep = 10 * dt;
+          const easeStep = diff * (1 - Math.exp(-1.4 * dt));
           const step = Math.abs(easeStep) > maxStep ? Math.sign(diff) * maxStep : easeStep;
           crane3dSmoothAngle = (crane3dSmoothAngle + step + 360) % 360;
         }
@@ -2824,7 +2824,7 @@
             }
           } catch (_) {}
         };
-        ws.onclose = () => setTimeout(connectLiveWebSocket, 3000);
+        ws.onclose = () => setTimeout(connectLiveWebSocket, 1000);
         ws.onerror = () => ws.close();
       } catch (_) {}
     }
@@ -2832,7 +2832,7 @@
     function initLiveBackendConnection() {
       fetchSyncConfig();
       fetchLiveSnapshot();
-      setInterval(fetchLiveSnapshot, 1200);
+      setInterval(fetchLiveSnapshot, 500);
       connectLiveWebSocket();
       fetchLiveHistory('1H', null);
     }
