@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Under Construction Site Dashboard — Projector HUD</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -1342,7 +1343,8 @@
       sessionSeconds: 20 * 3600 + 15 * 60 + 42,
       historyPower: Array.from({ length: 24 }, () => 0),
       historyJib: Array.from({ length: 24 }, () => 212.7),
-      historyIncline: Array.from({ length: 24 }, () => 0.29)
+      historyIncline: Array.from({ length: 24 }, () => 0.29),
+      historyLabels: Array.from({ length: 24 }, () => '--')
     };
 
     // =========================================================================
@@ -1582,13 +1584,25 @@
       updateDashboardUI();
     }
 
-    function pushHistorySample() {
+    let lastHistoryPushMs = 0;
+    function pushHistorySample(force = false) {
+      if (!force) {
+        if (currentRange !== '1H') return;
+        const dateInput = document.getElementById('historyDateFilter');
+        if (dateInput && dateInput.value) return;
+        const now = Date.now();
+        if (now - lastHistoryPushMs < 5000) return;
+        lastHistoryPushMs = now;
+      }
+      const lbl = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       telemetry.historyPower.push(telemetry.power);
-      telemetry.historyPower.shift();
+      if (telemetry.historyPower.length > 250) telemetry.historyPower.shift();
       telemetry.historyJib.push(telemetry.jibAngle);
-      telemetry.historyJib.shift();
+      if (telemetry.historyJib.length > 250) telemetry.historyJib.shift();
       telemetry.historyIncline.push(telemetry.incline);
-      telemetry.historyIncline.shift();
+      if (telemetry.historyIncline.length > 250) telemetry.historyIncline.shift();
+      telemetry.historyLabels.push(lbl);
+      if (telemetry.historyLabels.length > 250) telemetry.historyLabels.shift();
     }
 
     setInterval(() => {
@@ -1794,306 +1808,110 @@
       requestAnimationFrame(drawAllHistoryCharts);
     }
 
+    const craneChartInstances = {};
+
     function drawSingleChart(canvasId, data, lineColor, minVal, maxVal, yTitle, unit) {
       const canvas = document.getElementById(canvasId);
-      if (!canvas) return;
-      const rect = { width: canvas.parentElement.clientWidth, height: canvas.parentElement.clientHeight };
-      canvas.width = Math.max(340, rect.width);
-      canvas.height = Math.max(220, rect.height);
+      if (!canvas || typeof Chart === 'undefined') return;
       const ctx = canvas.getContext('2d');
-      const w = canvas.width;
-      const h = canvas.height;
-      const padL = 125, padR = 24, padT = 32, padB = 84;
-      const plotW = w - padL - padR;
-      const plotH = h - padT - padB;
+      const labels = (telemetry.historyLabels && telemetry.historyLabels.length === data.length)
+        ? telemetry.historyLabels
+        : data.map((_, i) => `#${i + 1}`);
+      const grad = ctx.createLinearGradient(0, 0, 0, 320);
+      grad.addColorStop(0, 'rgba(255, 230, 0, 0.32)');
+      grad.addColorStop(1, 'rgba(255, 230, 0, 0.02)');
 
-      ctx.clearRect(0, 0, w, h);
-
-      // Distinct Solid X and Y Axis Frame Lines (Matching diagram coordinate box)
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      // Y-axis line (vertical)
-      ctx.moveTo(padL, padT);
-      ctx.lineTo(padL, padT + plotH);
-      // X-axis line (horizontal)
-      ctx.lineTo(padL + plotW, padT + plotH);
-      ctx.stroke();
-
-      // Rotated Vertical Y-Axis Title (Compact, balanced gap: title at x = 20, numbers end at x = padL - 8 = 117, clean ~14-16px margin)
-      if (yTitle) {
-        ctx.save();
-        ctx.translate(20, padT + plotH / 2);
-        ctx.rotate(-Math.PI / 2);
-        ctx.fillStyle = lineColor || '#FFE600';
-        ctx.font = '900 32px "Chakra Petch", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.shadowColor = '#000000';
-        ctx.shadowBlur = 10;
-        ctx.fillText(yTitle, 0, 0);
-        ctx.restore();
-      }
-
-      const axisCfg = getRangeAxisConfig(currentRange, data, minVal, maxVal);
-      minVal = axisCfg.yMin;
-      maxVal = axisCfg.yMax;
-
-      // Grid lines & Ultra-Crisp Larger White Y-Axis Numbers (Zero overlap with title)
-      ctx.font = '900 22px "Chakra Petch", sans-serif';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      ctx.shadowColor = '#000000';
-      ctx.shadowBlur = 6;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 1;
-
-      for (let i = 0; i <= 4; i++) {
-        const y = padT + (plotH * i) / 4;
-        const val = maxVal - ((maxVal - minVal) * i) / 4;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
-        ctx.lineWidth = 1.8;
-        ctx.setLineDash([4, 6]);
-        ctx.beginPath();
-        ctx.moveTo(padL, y);
-        ctx.lineTo(w - padR, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Small tick on Y-axis
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(padL - 6, y);
-        ctx.lineTo(padL, y);
-        ctx.stroke();
-
-        // Pure white axis numbers
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(val.toFixed(1), padL - 8, y);
-      }
-
-      // High-Contrast Plot Line with Spikes (Matching Reference Image 5)
-      ctx.save();
-      ctx.strokeStyle = lineColor;
-      ctx.lineWidth = 5;
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.shadowColor = lineColor;
-      ctx.shadowBlur = 18;
-
-      ctx.beginPath();
-      data.forEach((v, idx) => {
-        const x = padL + (plotW * idx) / (data.length - 1);
-        const norm = (v - minVal) / (maxVal - minVal || 1);
-        const y = padT + plotH - Math.max(0, Math.min(1, norm)) * plotH;
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      if (craneChartInstances[canvasId]) craneChartInstances[canvasId].destroy();
+      craneChartInstances[canvasId] = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label: yTitle || unit,
+            data,
+            borderColor: lineColor || '#FFE600',
+            backgroundColor: grad,
+            borderWidth: 3,
+            pointRadius: 0,
+            pointHoverRadius: 6,
+            pointHoverBackgroundColor: '#FFFFFF',
+            pointHoverBorderColor: lineColor || '#FFE600',
+            pointHoverBorderWidth: 2.5,
+            tension: 0.25,
+            fill: true,
+            spanGaps: true
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 150 },
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              enabled: true,
+              backgroundColor: 'rgba(10, 14, 22, 0.92)',
+              titleColor: '#FFE600',
+              bodyColor: '#FFFFFF',
+              borderColor: 'rgba(255, 230, 0, 0.75)',
+              borderWidth: 1.5,
+              padding: 10,
+              titleFont: { family: 'Chakra Petch', weight: '700', size: 14 },
+              bodyFont: { family: 'Chakra Petch', weight: '700', size: 15 },
+              callbacks: {
+                label: (c) => ` ${Number(c.parsed.y).toFixed(2)} ${unit || ''}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              title: {
+                display: true,
+                text: 'TIME',
+                color: '#FFE600',
+                font: { family: 'Chakra Petch', weight: '700', size: 18 }
+              },
+              grid: { color: 'rgba(255,255,255,0.1)' },
+              ticks: {
+                color: '#FFFFFF',
+                padding: 8,
+                maxRotation: 0,
+                autoSkip: true,
+                maxTicksLimit: 6,
+                font: { family: 'Chakra Petch', weight: '700', size: 16 }
+              }
+            },
+            y: {
+              min: minVal,
+              max: maxVal,
+              title: {
+                display: true,
+                text: yTitle || unit,
+                color: lineColor || '#FFE600',
+                font: { family: 'Chakra Petch', weight: '700', size: 18 }
+              },
+              grid: { color: 'rgba(255,255,255,0.16)' },
+              ticks: {
+                color: '#FFFFFF',
+                padding: 8,
+                font: { family: 'Chakra Petch', weight: '700', size: 16 }
+              }
+            }
+          }
+        }
       });
-      ctx.stroke();
-
-      // Glowing beacon endpoint
-      const lastX = padL + plotW;
-      const lastNorm = (data[data.length - 1] - minVal) / (maxVal - minVal || 1);
-      const lastY = padT + plotH - Math.max(0, Math.min(1, lastNorm)) * plotH;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(lastX, lastY, 7.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // Bottom Dynamic X-axis Ticks (1H / 24H / 7D / 30D)
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '900 20px "Chakra Petch", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.shadowColor = '#000000';
-      ctx.shadowBlur = 6;
-      const xTicks3 = [axisCfg.xTicks[0], axisCfg.xTicks[3], axisCfg.xTicks[6]];
-      ctx.fillText(xTicks3[0], padL + 42, padT + plotH + 28);
-      ctx.fillText(xTicks3[1], padL + plotW / 2, padT + plotH + 28);
-      ctx.fillText(xTicks3[2], padL + plotW - 32, padT + plotH + 28);
-
-      // Horizontal X-Axis Title
-      ctx.save();
-      ctx.fillStyle = '#FFE600';
-      ctx.font = '900 26px "Chakra Petch", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.shadowColor = '#000000';
-      ctx.shadowBlur = 12;
-      ctx.fillText(axisCfg.xTitle, padL + plotW / 2, h - 4);
-      ctx.restore();
     }
 
     function drawMaximizedChart() {
-      const canvas = document.getElementById('maximizedCanvas');
-      if (!canvas || !modalActiveType) return;
-      const rect = canvas.parentElement.getBoundingClientRect();
-      canvas.width = rect.width;
-      canvas.height = rect.height;
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width;
-      const h = canvas.height;
-
-      const padL = 190, padR = 55, padT = 35, padB = 98;
-      const plotW = w - padL - padR;
-      const plotH = h - padT - padB;
-
-      ctx.clearRect(0, 0, w, h);
-
-      // Distinct Solid X and Y Axis Frame Lines
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      // Y-axis line (vertical)
-      ctx.moveTo(padL, padT);
-      ctx.lineTo(padL, padT + plotH);
-      // X-axis line (horizontal)
-      ctx.lineTo(padL + plotW, padT + plotH);
-      ctx.stroke();
-
-      // Select data and scale based on active modal type
-      let data, lineColor, minVal, maxVal, unit, yName;
+      if (!modalActiveType) return;
       if (modalActiveType === 'power') {
-        data = telemetry.historyPower;
-        lineColor = '#FFE600';
-        minVal = 0;
-        maxVal = 30;
-        unit = 'mW';
-        yName = 'POWER LOAD (mW)';
+        drawSingleChart('maximizedCanvas', telemetry.historyPower, '#FFE600', 0, 30, 'POWER LOAD (mW)', 'mW');
       } else if (modalActiveType === 'jib') {
-        data = telemetry.historyJib;
-        lineColor = '#FFE600';
-        minVal = 0;
-        maxVal = 360;
-        unit = '°';
-        yName = 'JIB HEADING ANGLE (°)';
+        drawSingleChart('maximizedCanvas', telemetry.historyJib, '#FFE600', 0, 360, 'JIB HEADING (°)', '°');
       } else {
-        data = telemetry.historyIncline;
-        lineColor = '#FFE600';
-        minVal = -4;
-        maxVal = 4;
-        unit = '°';
-        yName = 'BOOM INCLINE TILT (°)';
+        drawSingleChart('maximizedCanvas', telemetry.historyIncline, '#FFE600', -4, 4, 'BOOM INCLINE (°)', '°');
       }
-
-      const axisCfg = getRangeAxisConfig(currentRange, data, minVal, maxVal);
-      minVal = axisCfg.yMin;
-      maxVal = axisCfg.yMax;
-
-      // Vertical Y-Axis Title
-      ctx.save();
-      ctx.translate(24, padT + plotH / 2);
-      ctx.rotate(-Math.PI / 2);
-      ctx.fillStyle = lineColor;
-      ctx.font = '900 22px "Chakra Petch", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.shadowColor = '#000000';
-      ctx.shadowBlur = 12;
-      ctx.fillText(yName, 0, 0);
-      ctx.restore();
-
-      // Sub-grid and major horizontal gridlines
-      const steps = (modalActiveType === 'jib') ? 4 : 6;
-      ctx.font = '900 24px "Chakra Petch", sans-serif';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      ctx.shadowColor = '#000000';
-      ctx.shadowBlur = 8;
-
-      for (let i = 0; i <= steps; i++) {
-        const y = padT + (plotH * i) / steps;
-        const val = maxVal - ((maxVal - minVal) * i) / steps;
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
-        ctx.lineWidth = i === steps ? 2.5 : 1.5;
-        ctx.setLineDash(i === steps ? [] : [6, 8]);
-        ctx.beginPath();
-        ctx.moveTo(padL, y);
-        ctx.lineTo(w - padR, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Tick on Y-axis
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(padL - 8, y);
-        ctx.lineTo(padL, y);
-        ctx.stroke();
-
-        // Y-Axis Labels on Left
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(`${val.toFixed(1)} ${unit}`, padL - 10, y);
-      }
-
-      // X-Axis Dynamic Ticks (1H / 24H / 7D / 30D)
-      const timeStamps = axisCfg.xTicks;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '900 22px "Chakra Petch", sans-serif';
-      ctx.textAlign = 'center';
-      timeStamps.forEach((ts, idx) => {
-        const tx = padL + (plotW * idx) / (timeStamps.length - 1);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 6]);
-        ctx.beginPath();
-        ctx.moveTo(tx, padT);
-        ctx.lineTo(tx, padT + plotH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.fillText(ts, tx, padT + plotH + 34);
-      });
-
-      // Bottom centered X-axis Title
-      ctx.save();
-      ctx.fillStyle = '#FFE600';
-      ctx.font = '900 32px "Chakra Petch", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.shadowColor = '#000000';
-      ctx.shadowBlur = 12;
-      ctx.fillText(axisCfg.xTitle, padL + plotW / 2, h - 8);
-      ctx.restore();
-
-      // Plot Main High-Resolution Line
-      ctx.save();
-      ctx.strokeStyle = lineColor;
-      ctx.lineWidth = 5.5;
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.shadowColor = lineColor;
-      ctx.shadowBlur = 18;
-
-      ctx.beginPath();
-      data.forEach((v, idx) => {
-        const x = padL + (plotW * idx) / (data.length - 1);
-        const norm = (v - minVal) / (maxVal - minVal || 1);
-        const y = padT + plotH - Math.max(0, Math.min(1, norm)) * plotH;
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-
-      // Glowing Pulse Beacon at End
-      const lastX = padL + plotW;
-      const lastV = data[data.length - 1];
-      const lastNorm = (lastV - minVal) / (maxVal - minVal || 1);
-      const lastY = padT + plotH - Math.max(0, Math.min(1, lastNorm)) * plotH;
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(lastX, lastY, 9, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = lineColor;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(lastX, lastY, 16, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
     }
 
     function drawAllHistoryCharts() {
@@ -2796,12 +2614,12 @@
         if (rows.length > 0) {
           telemetry.historyPower = rows.map(r => normalizePowerValue(r.power_mW));
           telemetry.historyJib = rows.map(r => ((360 - ((Number(r.jib_yaw_deg) || 0) % 360)) + 360) % 360);
-          let prevInc = 0.29;
-          telemetry.historyIncline = rows.map(r => {
-            const raw = Number(r.jib_deflection_deg);
-            const target = 0.29 + Math.max(-0.15, Math.min(0.15, ((Number.isFinite(raw) ? raw : 0.29) - 0.29) * 0.04));
-            prevInc = Number((prevInc * 0.8 + target * 0.2).toFixed(2));
-            return prevInc;
+          telemetry.historyIncline = rows.map(r => Number((Number(r.jib_deflection_deg) || 0).toFixed(2)));
+          telemetry.historyLabels = rows.map(r => {
+            const rawTs = r.ts || r.timestamp || r.created_at;
+            if (!rawTs) return '--';
+            const dt = new Date(typeof rawTs === 'number' && rawTs < 1e12 ? rawTs * 1000 : rawTs);
+            return Number.isNaN(dt.getTime()) ? String(rawTs) : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           });
           drawAllHistoryCharts();
           if (typeof modalActiveType !== 'undefined' && modalActiveType) drawMaximizedChart();
