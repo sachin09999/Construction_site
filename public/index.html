@@ -1341,10 +1341,11 @@
       incline: 0.29,
       pwm: 24,
       sessionSeconds: 20 * 3600 + 15 * 60 + 42,
-      historyPower: Array.from({ length: 24 }, () => 0),
-      historyJib: Array.from({ length: 24 }, () => 212.7),
-      historyIncline: Array.from({ length: 24 }, () => 0.29),
-      historyLabels: Array.from({ length: 24 }, () => '--')
+      historyPower: [],
+      historyJib: [],
+      historyIncline: [],
+      historyLabels: [],
+      historyTimestamps: []
     };
 
     // =========================================================================
@@ -1586,23 +1587,29 @@
 
     let lastHistoryPushMs = 0;
     function pushHistorySample(force = false) {
+      const now = Date.now();
       if (!force) {
         if (currentRange !== '1H') return false;
         const dateInput = document.getElementById('historyDateFilter');
         if (dateInput && dateInput.value) return false;
-        const now = Date.now();
         if (now - lastHistoryPushMs < 5000) return false;
         lastHistoryPushMs = now;
       }
-      const lbl = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const lbl = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       telemetry.historyPower.push(telemetry.power);
-      if (telemetry.historyPower.length > 250) telemetry.historyPower.shift();
       telemetry.historyJib.push(telemetry.jibAngle);
-      if (telemetry.historyJib.length > 250) telemetry.historyJib.shift();
       telemetry.historyIncline.push(telemetry.incline);
-      if (telemetry.historyIncline.length > 250) telemetry.historyIncline.shift();
       telemetry.historyLabels.push(lbl);
-      if (telemetry.historyLabels.length > 250) telemetry.historyLabels.shift();
+      telemetry.historyTimestamps.push(now);
+      // Keep an accurate rolling 1-hour window in 1H live mode
+      const cutoff = now - 3600 * 1000;
+      while (telemetry.historyTimestamps.length > 2 && telemetry.historyTimestamps[0] < cutoff) {
+        telemetry.historyPower.shift();
+        telemetry.historyJib.shift();
+        telemetry.historyIncline.shift();
+        telemetry.historyLabels.shift();
+        telemetry.historyTimestamps.shift();
+      }
       return true;
     }
 
@@ -1842,11 +1849,18 @@
         ? telemetry.historyLabels
         : data.map((_, i) => `#${i + 1}`);
 
+      const xAxisTitle = currentRange === '7D'
+        ? 'DATE (LAST 7 DAYS)'
+        : (currentRange === '30D'
+          ? 'DATE (LAST 30 DAYS)'
+          : (currentRange === '24H' ? 'TIME (LAST 24 HOURS)' : 'TIME (LAST 1 HOUR)'));
+
       const existing = craneChartInstances[canvasId];
       if (existing && existing.canvas === canvas) {
         existing.data.labels = labels;
         existing.data.datasets[0].data = data;
         existing.data.datasets[0].label = yTitle || unit;
+        existing.options.scales.x.title.text = xAxisTitle;
         existing.options.scales.y.min = minVal;
         existing.options.scales.y.max = maxVal;
         existing.options.scales.y.title.text = yTitle || unit;
@@ -1894,8 +1908,8 @@
               borderColor: 'rgba(255, 230, 0, 0.85)',
               borderWidth: 2,
               padding: 12,
-              titleFont: { family: 'Chakra Petch', weight: '800', size: 16 },
-              bodyFont: { family: 'Chakra Petch', weight: '800', size: 17 },
+              titleFont: { family: 'Chakra Petch', weight: '800', size: 19 },
+              bodyFont: { family: 'Chakra Petch', weight: '800', size: 20 },
               callbacks: {
                 label: (c) => ` ${Number(c.parsed.y).toFixed(2)} ${unit || ''}`
               }
@@ -1905,9 +1919,9 @@
             x: {
               title: {
                 display: true,
-                text: 'TIME',
+                text: xAxisTitle,
                 color: '#FFE600',
-                font: { family: 'Chakra Petch', weight: '900', size: 22 }
+                font: { family: 'Chakra Petch', weight: '900', size: 27 }
               },
               grid: { color: 'rgba(255,255,255,0.12)' },
               ticks: {
@@ -1916,7 +1930,7 @@
                 maxRotation: 0,
                 autoSkip: true,
                 maxTicksLimit: 6,
-                font: { family: 'Chakra Petch', weight: '800', size: 20 }
+                font: { family: 'Chakra Petch', weight: '800', size: 24 }
               }
             },
             y: {
@@ -1926,13 +1940,13 @@
                 display: true,
                 text: yTitle || unit,
                 color: lineColor || '#FFE600',
-                font: { family: 'Chakra Petch', weight: '900', size: 22 }
+                font: { family: 'Chakra Petch', weight: '900', size: 27 }
               },
               grid: { color: 'rgba(255,255,255,0.18)' },
               ticks: {
                 color: '#FFFFFF',
                 padding: 8,
-                font: { family: 'Chakra Petch', weight: '800', size: 20 }
+                font: { family: 'Chakra Petch', weight: '800', size: 24 }
               }
             }
           }
@@ -2655,17 +2669,28 @@
           telemetry.historyPower = rows.map(r => normalizePowerValue(r.power_mW));
           telemetry.historyJib = rows.map(r => ((360 - ((Number(r.jib_yaw_deg) || 0) % 360)) + 360) % 360);
           telemetry.historyIncline = rows.map(r => Number((Number(r.jib_deflection_deg) || 0).toFixed(2)));
+          telemetry.historyTimestamps = [];
           telemetry.historyLabels = rows.map(r => {
             const rawTs = r.ts || r.timestamp || r.created_at;
-            if (!rawTs) return '--';
+            if (!rawTs) { telemetry.historyTimestamps.push(Date.now()); return '--'; }
             const dt = new Date(typeof rawTs === 'number' && rawTs < 1e12 ? rawTs * 1000 : rawTs);
-            return Number.isNaN(dt.getTime()) ? String(rawTs) : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            if (Number.isNaN(dt.getTime())) { telemetry.historyTimestamps.push(Date.now()); return String(rawTs); }
+            telemetry.historyTimestamps.push(dt.getTime());
+            const rng = (range || '1H').toUpperCase();
+            if (!dateStr && (rng === '7D' || rng === '30D')) {
+              return dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
+            }
+            if (!dateStr && rng === '24H') {
+              return `${dt.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+            }
+            return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           });
         } else {
           telemetry.historyPower = [];
           telemetry.historyJib = [];
           telemetry.historyIncline = [];
           telemetry.historyLabels = [];
+          telemetry.historyTimestamps = [];
         }
         drawAllHistoryCharts();
         if (typeof modalActiveType !== 'undefined' && modalActiveType) drawMaximizedChart();
