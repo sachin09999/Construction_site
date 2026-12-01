@@ -1859,13 +1859,14 @@
       const hasDate = Boolean(dateInput && dateInput.value);
       const spanMap = { '1H': 3600 * 1000, '24H': 24 * 3600 * 1000, '7D': 7 * 24 * 3600 * 1000, '30D': 30 * 24 * 3600 * 1000 };
       const spanMs = spanMap[currentRange] || 3600 * 1000;
-      const xMin = hasDate ? undefined : (now - spanMs);
-      const xMax = hasDate ? undefined : now;
-
       const points = (data || []).map((v, i) => ({
         x: (telemetry.historyTimestamps && telemetry.historyTimestamps[i]) ? telemetry.historyTimestamps[i] : (now - ((data.length - 1 - i) * 5000)),
         y: v
       }));
+      const lastTs = points.length ? points[points.length - 1].x : now;
+      const anchorEnd = (lastTs >= now - 60000) ? now : lastTs;
+      const xMin = hasDate ? undefined : (anchorEnd - spanMs);
+      const xMax = hasDate ? undefined : anchorEnd;
 
       const xAxisTitle = currentRange === '7D'
         ? 'DATE (LAST 7 DAYS)'
@@ -2686,7 +2687,7 @@
       if (!LIVE_API) return;
       setHistoryLoading(true);
       try {
-        let url = `${LIVE_API}/api/history?limit=250`;
+        let url = `${LIVE_API}/api/history?limit=1000`;
         if (dateStr) url += `&date=${encodeURIComponent(dateStr)}`;
         else url += `&range=${encodeURIComponent((range || '1H').toLowerCase())}`;
         const res = await fetch(url, { cache: 'no-store' });
@@ -2694,7 +2695,12 @@
         const json = await res.json();
         const rows = (json && Array.isArray(json.data)) ? json.data : [];
         if (rows.length > 0) {
-          telemetry.historyPower = rows.map(r => normalizePowerValue(r.power_mW));
+          telemetry.historyPower = rows.map(r => {
+            const rawP = (r.power_mW !== null && r.power_mW !== undefined)
+              ? r.power_mW
+              : ((Number(r.voltage_V) || 0) * (Number(r.current_mA) || 0));
+            return normalizePowerValue(rawP);
+          });
           telemetry.historyJib = rows.map(r => ((360 - ((Number(r.jib_yaw_deg) || 0) % 360)) + 360) % 360);
           telemetry.historyIncline = rows.map(r => Number((Number(r.jib_deflection_deg) || 0).toFixed(2)));
           telemetry.historyTimestamps = [];
