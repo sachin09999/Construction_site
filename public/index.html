@@ -1746,7 +1746,7 @@
           host.appendChild(overlay);
         }
         const txt = overlay.querySelector('.history-loading-text');
-        if (txt) txt.textContent = msg;
+        if (txt) txt.textContent = 'LOADING...';
         overlay.classList.toggle('hidden', !isLoading);
       });
     }
@@ -1841,13 +1841,31 @@
 
     const craneChartInstances = {};
 
+    function formatXAxisTick(tsMs, range, hasDate) {
+      const dt = new Date(tsMs);
+      if (Number.isNaN(dt.getTime())) return '';
+      if (!hasDate && (range === '7D' || range === '30D')) {
+        return dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
+      }
+      return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
     function drawSingleChart(canvasId, data, lineColor, minVal, maxVal, yTitle, unit) {
       const canvas = document.getElementById(canvasId);
       if (!canvas || typeof Chart === 'undefined') return;
       const ctx = canvas.getContext('2d');
-      const labels = (telemetry.historyLabels && telemetry.historyLabels.length === data.length)
-        ? telemetry.historyLabels
-        : data.map((_, i) => `#${i + 1}`);
+      const now = Date.now();
+      const dateInput = document.getElementById('historyDateFilter');
+      const hasDate = Boolean(dateInput && dateInput.value);
+      const spanMap = { '1H': 3600 * 1000, '24H': 24 * 3600 * 1000, '7D': 7 * 24 * 3600 * 1000, '30D': 30 * 24 * 3600 * 1000 };
+      const spanMs = spanMap[currentRange] || 3600 * 1000;
+      const xMin = hasDate ? undefined : (now - spanMs);
+      const xMax = hasDate ? undefined : now;
+
+      const points = (data || []).map((v, i) => ({
+        x: (telemetry.historyTimestamps && telemetry.historyTimestamps[i]) ? telemetry.historyTimestamps[i] : (now - ((data.length - 1 - i) * 5000)),
+        y: v
+      }));
 
       const xAxisTitle = currentRange === '7D'
         ? 'DATE (LAST 7 DAYS)'
@@ -1857,9 +1875,10 @@
 
       const existing = craneChartInstances[canvasId];
       if (existing && existing.canvas === canvas) {
-        existing.data.labels = labels;
-        existing.data.datasets[0].data = data;
+        existing.data.datasets[0].data = points;
         existing.data.datasets[0].label = yTitle || unit;
+        existing.options.scales.x.min = xMin;
+        existing.options.scales.x.max = xMax;
         existing.options.scales.x.title.text = xAxisTitle;
         existing.options.scales.y.min = minVal;
         existing.options.scales.y.max = maxVal;
@@ -1876,10 +1895,9 @@
       craneChartInstances[canvasId] = new Chart(ctx, {
         type: 'line',
         data: {
-          labels,
           datasets: [{
             label: yTitle || unit,
-            data,
+            data: points,
             borderColor: lineColor || '#FFE600',
             backgroundColor: grad,
             borderWidth: 4.5,
@@ -1897,7 +1915,8 @@
           responsive: true,
           maintainAspectRatio: false,
           animation: false,
-          interaction: { mode: 'index', intersect: false },
+          parsing: false,
+          interaction: { mode: 'nearest', axis: 'x', intersect: false },
           plugins: {
             legend: { display: false },
             tooltip: {
@@ -1911,12 +1930,20 @@
               titleFont: { family: 'Chakra Petch', weight: '800', size: 19 },
               bodyFont: { family: 'Chakra Petch', weight: '800', size: 20 },
               callbacks: {
+                title: (items) => {
+                  if (!items || !items.length) return '';
+                  const dt = new Date(items[0].parsed.x);
+                  return dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                },
                 label: (c) => ` ${Number(c.parsed.y).toFixed(2)} ${unit || ''}`
               }
             }
           },
           scales: {
             x: {
+              type: 'linear',
+              min: xMin,
+              max: xMax,
               title: {
                 display: true,
                 text: xAxisTitle,
@@ -1930,7 +1957,8 @@
                 maxRotation: 0,
                 autoSkip: true,
                 maxTicksLimit: 6,
-                font: { family: 'Chakra Petch', weight: '800', size: 24 }
+                font: { family: 'Chakra Petch', weight: '800', size: 22 },
+                callback: (val) => formatXAxisTick(val, currentRange, Boolean(document.getElementById('historyDateFilter')?.value))
               }
             },
             y: {
@@ -2656,7 +2684,7 @@
 
     async function fetchLiveHistory(range, dateStr) {
       if (!LIVE_API) return;
-      setHistoryLoading(true, `LOADING ${dateStr || range || '1H'} DATA...`);
+      setHistoryLoading(true);
       try {
         let url = `${LIVE_API}/api/history?limit=250`;
         if (dateStr) url += `&date=${encodeURIComponent(dateStr)}`;
