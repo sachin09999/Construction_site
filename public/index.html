@@ -1986,7 +1986,7 @@
     function drawMaximizedChart() {
       if (!modalActiveType) return;
       if (modalActiveType === 'power') {
-        drawSingleChart('maximizedCanvas', telemetry.historyPower, '#FFE600', 0, 30, 'POWER LOAD (mW)', 'mW');
+        drawSingleChart('maximizedCanvas', telemetry.historyPower, '#FFE600', 0, 13, 'POWER LOAD (mW)', 'mW');
       } else if (modalActiveType === 'jib') {
         drawSingleChart('maximizedCanvas', telemetry.historyJib, '#FFE600', 0, 360, 'JIB HEADING (°)', '°');
       } else {
@@ -1995,7 +1995,7 @@
     }
 
     function drawAllHistoryCharts() {
-      drawSingleChart('chartPowerCanvas', telemetry.historyPower, '#FFE600', 0, 30, 'POWER (mW)', 'mW');
+      drawSingleChart('chartPowerCanvas', telemetry.historyPower, '#FFE600', 0, 13, 'POWER (mW)', 'mW');
       drawSingleChart('chartJibCanvas', telemetry.historyJib, '#FFE600', 0, 360, 'JIB ANGLE (°)', '°');
       drawSingleChart('chartInclineCanvas', telemetry.historyIncline, '#FFE600', -2, 4, 'INCLINE (°)', '°');
     }
