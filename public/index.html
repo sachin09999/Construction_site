@@ -6,6 +6,7 @@
   <title>Under Construction Site Dashboard — Projector HUD</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -1878,8 +1879,10 @@
       if (existing && existing.canvas === canvas) {
         existing.data.datasets[0].data = points;
         existing.data.datasets[0].label = yTitle || unit;
-        existing.options.scales.x.min = xMin;
-        existing.options.scales.x.max = xMax;
+        if (!(existing.isZoomedOrPanned && existing.isZoomedOrPanned())) {
+          existing.options.scales.x.min = xMin;
+          existing.options.scales.x.max = xMax;
+        }
         existing.options.scales.x.title.text = xAxisTitle;
         existing.options.scales.y.min = minVal;
         existing.options.scales.y.max = maxVal;
@@ -1920,6 +1923,14 @@
           interaction: { mode: 'nearest', axis: 'x', intersect: false },
           plugins: {
             legend: { display: false },
+            zoom: {
+              pan: { enabled: true, mode: 'x' },
+              zoom: {
+                wheel: { enabled: true },
+                pinch: { enabled: true },
+                mode: 'x'
+              }
+            },
             tooltip: {
               enabled: true,
               backgroundColor: 'rgba(10, 14, 22, 0.94)',
@@ -1981,6 +1992,12 @@
           }
         }
       });
+      canvas.title = 'Scroll to zoom, drag to pan, double-click to reset';
+      canvas.ondblclick = () => {
+        if (craneChartInstances[canvasId]?.resetZoom) {
+          craneChartInstances[canvasId].resetZoom();
+        }
+      };
     }
 
     function drawMaximizedChart() {
